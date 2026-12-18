@@ -53,8 +53,8 @@ jobs:
             npm run build
 
             if pm2 describe joharfix-website > /dev/null 2>&1; then
-              PORT=3004 pm2 restart joharfix-website --update-env
+              PORT=8003 pm2 restart joharfix-website --update-env
             else
-              PORT=3004 pm2 start npm --name "joharfix-website" -- start
+              PORT=8003 pm2 start npm --name "joharfix-website" -- start
             fi
             pm2 save
