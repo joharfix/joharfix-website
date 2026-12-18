@@ -20,6 +20,7 @@ const MARQUEE_ITEMS = [
   "Refrigerator & Washing Machine",
 ];
 
+
 const COMPARISON_ROWS = [
   {
     feature: "Technician Identity & Background",
