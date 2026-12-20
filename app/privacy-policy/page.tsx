@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LegalPageLayout } from "@/components/LegalPageLayout";
 
 export const metadata: Metadata = {
@@ -71,8 +72,12 @@ export default function PrivacyPolicyPage() {
           </h2>
           <p>
             Users and Partners have the right to request the deletion of their account and
-            associated personal data at any time. To request account deletion, please send an email
-            to{" "}
+            associated personal data at any time. To request account deletion, please submit a
+            request on our{" "}
+            <Link href="/delete-account" className="font-semibold text-[#FF6B00] hover:underline">
+              Account &amp; Data Deletion page
+            </Link>
+            , send an email to{" "}
             <a
               href="mailto:support@joharfix.com"
               className="font-semibold text-[#FF6B00] hover:underline"

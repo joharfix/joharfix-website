@@ -70,11 +70,41 @@ export interface DeleteAccountResponse {
   message: string;
 }
 
+export interface PendingDeletionInfo {
+  lead_id: number;
+  account_type: "customer" | "partner";
+  phone: string;
+  submitted_at: string | null;
+  message: string;
+}
+
+export interface UndoDeleteAccountPayload {
+  account_type: "customer" | "partner";
+  phone: string;
+  lead_id?: number;
+}
+
+export interface UndoDeleteAccountResponse {
+  success: boolean;
+  lead_id: number;
+  message: string;
+}
+
 export async function submitDeleteAccountRequest(
   payload: DeleteAccountPayload
 ): Promise<DeleteAccountResponse> {
   const { data } = await apiClient.post<DeleteAccountResponse>(
     "/public/delete-account",
+    payload
+  );
+  return data;
+}
+
+export async function undoDeleteAccountRequest(
+  payload: UndoDeleteAccountPayload
+): Promise<UndoDeleteAccountResponse> {
+  const { data } = await apiClient.post<UndoDeleteAccountResponse>(
+    "/public/delete-account/undo",
     payload
   );
   return data;

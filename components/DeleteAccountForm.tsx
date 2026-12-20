@@ -2,7 +2,22 @@
 
 import { useState } from "react";
 import axios from "axios";
-import { submitDeleteAccountRequest } from "@/lib/apiClient";
+import {
+  type PendingDeletionInfo,
+  submitDeleteAccountRequest,
+  undoDeleteAccountRequest,
+} from "@/lib/apiClient";
+
+function formatDisplayDate(iso: string | null): string {
+  if (!iso) return "recently";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "recently";
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 export function DeleteAccountForm() {
   const [accountType, setAccountType] = useState<"customer" | "partner">("customer");
@@ -13,10 +28,16 @@ export function DeleteAccountForm() {
   const [confirmed, setConfirmed] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successData, setSuccessData] = useState<{ leadId: number; message: string } | null>(
-    null
-  );
+  const [pendingInfo, setPendingInfo] = useState<PendingDeletionInfo | null>(null);
+  const [undoneMessage, setUndoneMessage] = useState<string | null>(null);
+  const [successData, setSuccessData] = useState<{
+    leadId: number;
+    accountType: "customer" | "partner";
+    phone: string;
+    message: string;
+  } | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,11 +68,44 @@ export function DeleteAccountForm() {
         email: email.trim() || undefined,
         reason: reason.trim() || undefined,
       });
-      setSuccessData({ leadId: res.lead_id, message: res.message });
+      setPendingInfo(null);
+      setUndoneMessage(null);
+      setSuccessData({
+        leadId: res.lead_id,
+        accountType,
+        phone: cleanPhone,
+        message: res.message,
+      });
     } catch (err: unknown) {
       if (axios.isAxiosError(err)) {
+        const body = err.response?.data as
+          | {
+              code?: string;
+              message?: string;
+              data?: {
+                lead_id?: number;
+                account_type?: "customer" | "partner";
+                phone?: string;
+                submitted_at?: string | null;
+              };
+            }
+          | undefined;
+
+        if (err.response?.status === 409 && body?.code === "DELETION_ALREADY_PENDING" && body.data) {
+          setPendingInfo({
+            lead_id: body.data.lead_id ?? 0,
+            account_type: body.data.account_type ?? accountType,
+            phone: body.data.phone ?? cleanPhone,
+            submitted_at: body.data.submitted_at ?? null,
+            message:
+              body.message ||
+              "Your account deletion is under process. If you want to undo it, you can undo it.",
+          });
+          return;
+        }
+
         const apiMsg =
-          (err.response?.data as { message?: string } | undefined)?.message ||
+          body?.message ||
           "Unable to submit your request right now. Please email support@joharfix.com.";
         setError(apiMsg);
       } else {
@@ -60,6 +114,109 @@ export function DeleteAccountForm() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleUndo(target: {
+    account_type: "customer" | "partner";
+    phone: string;
+    lead_id?: number;
+  }) {
+    setError(null);
+    setUndoing(true);
+    try {
+      const res = await undoDeleteAccountRequest(target);
+      setPendingInfo(null);
+      setSuccessData(null);
+      setUndoneMessage(res.message);
+    } catch (err: unknown) {
+      if (axios.isAxiosError(err)) {
+        const apiMsg =
+          (err.response?.data as { message?: string } | undefined)?.message ||
+          "Unable to undo your request right now. Please contact support@joharfix.com.";
+        setError(apiMsg);
+      } else {
+        setError("Unable to undo your request right now. Please contact support@joharfix.com.");
+      }
+    } finally {
+      setUndoing(false);
+    }
+  }
+
+  if (undoneMessage) {
+    return (
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 sm:p-8 space-y-4">
+        <div className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white">
+          Deletion Cancelled
+        </div>
+        <h3 className="text-xl font-extrabold text-[#082559]">
+          Account Deletion Request Undone
+        </h3>
+        <p className="text-sm text-slate-700 leading-relaxed">{undoneMessage}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setUndoneMessage(null);
+            setError(null);
+          }}
+          className="inline-flex items-center rounded-xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-bold text-[#0F3E8C] hover:bg-slate-50 cursor-pointer"
+        >
+          Back to Form
+        </button>
+      </div>
+    );
+  }
+
+  if (pendingInfo) {
+    return (
+      <div className="rounded-2xl border border-amber-300 bg-amber-50 p-6 sm:p-8 space-y-4">
+        <div className="inline-flex items-center gap-2 rounded-full bg-amber-600 px-3 py-1 text-xs font-bold text-white">
+          Under Process &bull; Ref #{pendingInfo.lead_id}
+        </div>
+        <h3 className="text-xl font-extrabold text-[#082559]">
+          Your Account Deletion Is Under Process
+        </h3>
+        <p className="text-sm text-slate-700 leading-relaxed">
+          You submitted this{" "}
+          <strong>
+            {pendingInfo.account_type === "partner" ? "Partner" : "Customer"}
+          </strong>{" "}
+          account deletion request on{" "}
+          <strong>{formatDisplayDate(pendingInfo.submitted_at)}</strong>. If you want to undo it,
+          you can undo it below.
+        </p>
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            type="button"
+            disabled={undoing}
+            onClick={() =>
+              handleUndo({
+                account_type: pendingInfo.account_type,
+                phone: pendingInfo.phone,
+                lead_id: pendingInfo.lead_id,
+              })
+            }
+            className="inline-flex items-center rounded-xl bg-[#0F3E8C] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#082559] disabled:opacity-60 cursor-pointer"
+          >
+            {undoing ? "Undoing..." : "Undo Deletion Request"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingInfo(null);
+              setError(null);
+            }}
+            className="inline-flex items-center rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            Check Another Number
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (successData) {
@@ -72,6 +229,27 @@ export function DeleteAccountForm() {
           Account Deletion Request Submitted
         </h3>
         <p className="text-sm text-slate-700 leading-relaxed">{successData.message}</p>
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={undoing}
+            onClick={() =>
+              handleUndo({
+                account_type: successData.accountType,
+                phone: successData.phone,
+                lead_id: successData.leadId,
+              })
+            }
+            className="inline-flex items-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          >
+            {undoing ? "Undoing..." : "Undo Request"}
+          </button>
+        </div>
         <p className="text-xs text-slate-600">
           Need urgent assistance? Email{" "}
           <a
